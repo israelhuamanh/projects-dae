@@ -23,16 +23,16 @@ class Cart:
     def __init__(self, catalog):
         self._catalog = catalog
         self._qty = {}
-        self._coupons = []
+        self._coupon = None
 
     def to_state(self):
-        return {"qty": dict(self._qty), "coupons": list(self._coupons)}
+        return {"qty": dict(self._qty), "coupon": self._coupon}
 
     @classmethod
     def from_state(cls, catalog, state):
         cart = cls(catalog)
         cart._qty = {sku: int(q) for sku, q in state.get("qty", {}).items() if sku in catalog}
-        cart._coupons = list(state.get("coupons", []))
+        cart._coupon = state.get("coupon")
         return cart
 
     def add(self, sku, qty=1):
@@ -69,21 +69,19 @@ class Cart:
         code = (code or "").strip().upper()
         if code not in COUPONS:
             raise InvalidCoupon(f"Cupón desconocido: {code!r}")
-        self._coupons.append(code)
+        self._coupon = code
 
     def _subtotal(self):
         return money(sum((l.unit_price * l.qty for l in self.lines()), Decimal("0")))
 
     def _discount(self):
+        if not self._coupon:
+            return Decimal("0.00")
         subtotal = self._subtotal()
-        total_discount = Decimal("0.00")
-        for code in self._coupons:
-            kind, amount = COUPONS[code]
-            if kind == "percent":
-                total_discount += money(subtotal * amount / Decimal("100"))
-            else:
-                total_discount += money(min(amount, subtotal))
-        return money(total_discount)
+        kind, amount = COUPONS[self._coupon]
+        if kind == "percent":
+            return money(subtotal * amount / Decimal("100"))
+        return money(min(amount, subtotal))
 
     def subtotal(self):
         return self._subtotal()
@@ -105,7 +103,7 @@ class Cart:
                  "line_total": f"{l.total:.2f}"}
                 for l in self.lines()
             ],
-            "coupon": self._coupons[-1] if self._coupons else None,
+            "coupon": self._coupon,
             "subtotal": f"{self.subtotal():.2f}",
             "discount": f"{self.discount():.2f}",
             "igv": f"{self.igv():.2f}",
@@ -125,7 +123,7 @@ class Cart:
         for sku, qty in self._qty.items():
             self._catalog[sku].stock -= qty
         self._qty = {}
-        self._coupons = []
+        self._coupon = None
         return order
 
 
