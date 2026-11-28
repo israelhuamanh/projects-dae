@@ -1,10 +1,11 @@
-"""Reseñas escritas por la IA («que los comentarios puedan llevar negritas y enlaces»). Revísalas."""
+"""Team reviews module (Task 4): render user comments using Django Template auto-escaping."""
 from django.template import Context, Template
 
-_TEMPLATE = Template(
-    "<ul>{% for r in reviews %}<li><b>{{ r.user.username }}</b>: {{ r.comment|safe }}</li>{% endfor %}</ul>"
+REVIEWS_TEMPLATE = Template(
+    "<ul>{% for r in reviews %}<li><b>{{ r.user.username }}</b>: {{ r.comment }}</li>{% endfor %}</ul>"
 )
 
 
 def render_reviews(reviews):
-    return _TEMPLATE.render(Context({"reviews": reviews}))
+    """Render review list safely with Django's built-in HTML auto-escaping."""
+    return REVIEWS_TEMPLATE.render(Context({"reviews": reviews}))
