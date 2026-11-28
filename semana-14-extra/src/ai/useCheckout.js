@@ -1,11 +1,26 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { orderTotal } from "./orderTotal.js";
 import { validateOrder } from "./validateOrder.js";
 
 export const STEPS = ["datos", "pago", "resumen"];
-const FIELDS_BY_STEP = { datos: ["name", "email", "phone", "address"], pago: ["payment"], resumen: [] };
-const EMPTY_FORM = { name: "", email: "", phone: "", address: "", method: "card" };
+export const EMPTY_FORM = {
+  name: "",
+  email: "",
+  phone: "",
+  address: "",
+  method: "card",
+};
 
+const FIELDS_BY_STEP = {
+  datos: ["name", "email", "phone", "address"],
+  pago: ["payment"],
+  resumen: [],
+};
+
+/**
+ * Multi-step checkout hook preserving form state across steps and guarding
+ * against synchronous double-submission with a ref lock.
+ */
 export function useCheckout({ lines, catalog, createOrder }) {
   const [step, setStep] = useState("datos");
   const [form, setForm] = useState(EMPTY_FORM);
@@ -13,46 +28,67 @@ export function useCheckout({ lines, catalog, createOrder }) {
   const [submitting, setSubmitting] = useState(false);
   const [order, setOrder] = useState(null);
   const [error, setError] = useState(null);
+  const inFlightRef = useRef(false);
 
-  // Cada paso arranca limpio.
-  useEffect(() => {
-    setForm(EMPTY_FORM);
-    setErrors({});
-  }, [step]);
-
-  const toOrder = () => ({
-    customer: { name: form.name, email: form.email, phone: form.phone, address: form.address },
-    lines: lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price })),
+  const buildOrderPayload = () => ({
+    customer: {
+      name: form.name,
+      email: form.email,
+      phone: form.phone,
+      address: form.address,
+    },
+    lines: lines.map((line) => ({
+      productId: line.productId,
+      qty: line.qty,
+      price: line.price,
+    })),
     payment: { method: form.method },
   });
 
-  const setField = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+  const setField = (name, value) => {
+    setForm((current) => ({ ...current, [name]: value }));
+  };
 
   const next = () => {
-    if (step === "resumen" || step === "confirmado") return false;
-    const found = validateOrder(toOrder(), catalog).filter((e) => FIELDS_BY_STEP[step].includes(e.field));
+    const idx = STEPS.indexOf(step);
+    if (idx === -1 || step === "resumen") {
+      return false;
+    }
+    const stepFields = FIELDS_BY_STEP[step] || [];
+    const found = validateOrder(buildOrderPayload(), catalog).filter((entry) =>
+      stepFields.includes(entry.field)
+    );
     if (found.length > 0) {
-      setErrors(Object.fromEntries(found.map((e) => [e.field, e.code])));
+      setErrors(Object.fromEntries(found.map((entry) => [entry.field, entry.code])));
       return false;
     }
     setErrors({});
-    setStep(STEPS[STEPS.indexOf(step) + 1]);
+    setStep(STEPS[idx + 1]);
     return true;
   };
 
   const back = () => {
-    const i = STEPS.indexOf(step);
-    if (i <= 0) return;
+    const idx = STEPS.indexOf(step);
+    if (idx <= 0) {
+      return;
+    }
+    setErrors({});
     setError(null);
-    setStep(STEPS[i - 1]);
+    setStep(STEPS[idx - 1]);
   };
 
   const submit = async () => {
-    if (step !== "resumen" || submitting) return null;
+    if (step !== "resumen" || inFlightRef.current) {
+      return null;
+    }
+    inFlightRef.current = true;
     setSubmitting(true);
     setError(null);
+
     try {
-      const created = await createOrder({ ...toOrder(), total: orderTotal(lines, catalog).total });
+      const payload = buildOrderPayload();
+      const provisionalTotal = orderTotal(lines, catalog).total;
+      const created = await createOrder({ ...payload, total: provisionalTotal });
       setOrder(created);
       setStep("confirmado");
       return created;
@@ -60,17 +96,32 @@ export function useCheckout({ lines, catalog, createOrder }) {
       setError(err);
       return null;
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
   const reset = () => {
+    inFlightRef.current = false;
     setStep("datos");
     setForm(EMPTY_FORM);
     setErrors({});
+    setSubmitting(false);
     setOrder(null);
     setError(null);
   };
 
-  return { step, form, errors, submitting, order, error, setField, next, back, submit, reset };
+  return {
+    step,
+    form,
+    errors,
+    submitting,
+    order,
+    error,
+    setField,
+    next,
+    back,
+    submit,
+    reset,
+  };
 }
