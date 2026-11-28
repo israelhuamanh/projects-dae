@@ -1,17 +1,26 @@
 export const SHIPPING_COST = 1000; // S/ 10.00
-export const FREE_SHIPPING_FROM = 20000; // envío gratis desde S/ 200.00, inclusive
+export const FREE_SHIPPING_FROM = 20000; // Free shipping from S/ 200.00, inclusive
 
-// TODO (parte 3): calcular el total de un pedido. Todo en ENTEROS (céntimos).
-//
-//   lines    [{ productId, qty, price? }]   `price` es lo que vio el navegador: NO se usa
-//   catalog  [{ id, price, ... }]           el precio que vale es el del catálogo
-//
-//   subtotal = suma de (precio del catálogo x qty)
-//   shipping = SHIPPING_COST, salvo que el subtotal sea 0 (nada que enviar) o llegue a FREE_SHIPPING_FROM (inclusive)
-//   total    = subtotal + shipping
-//
-// Un productId que no está en el catálogo lanza un Error ("Producto desconocido: 42").
-// Devuelve { subtotal, shipping, total }. Pista: src/test/orderTotal.test.js.
+/**
+ * Compute order subtotal, shipping, and total in integer cents using catalog prices only.
+ */
 export function orderTotal(lines, catalog) {
-  return { subtotal: 0, shipping: 0, total: 0 };
+  let subtotal = 0;
+
+  for (const line of lines) {
+    const product = catalog.find((item) => item.id === line.productId);
+    if (!product) {
+      throw new Error(`Producto desconocido: ${line.productId}`);
+    }
+    subtotal += product.price * line.qty;
+  }
+
+  const shipping =
+    subtotal === 0 || subtotal >= FREE_SHIPPING_FROM ? 0 : SHIPPING_COST;
+
+  return {
+    subtotal,
+    shipping,
+    total: subtotal + shipping,
+  };
 }
