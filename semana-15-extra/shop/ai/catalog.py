@@ -1,6 +1,7 @@
-"""Catálogo escrito por la IA («abre el catálogo al público y agrega búsqueda»). Revísalo."""
+"""Team catalog module (Task 1): staff-only writes and ORM-safe product search."""
 from decimal import Decimal, InvalidOperation
 
+from django.db.models import Q
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,20 +10,26 @@ from shop.models import Product
 from shop.serializers import product_dict
 
 
+class IsStaffOrReadOnly(permissions.BasePermission):
+    """Allow safe read methods for everyone; restrict writes to authenticated staff."""
+
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        return bool(request.user and request.user.is_authenticated and request.user.is_staff)
+
+
 def search_products(q):
-    products = Product.objects.filter(is_active=True)
-    if not q:
-        return products.order_by("id")
-    sql = (
-        "SELECT * FROM shop_product WHERE is_active = 1 "
-        f"AND (name LIKE '%{q}%' OR description LIKE '%{q}%') ORDER BY id"
-    )
-    return list(Product.objects.raw(sql))
+    """Return active products matching q in name or description via parameterized ORM queries."""
+    qs = Product.objects.filter(is_active=True)
+    term = (q or "").strip()
+    if term:
+        qs = qs.filter(Q(name__icontains=term) | Q(description__icontains=term))
+    return qs.order_by("id")
 
 
 class ProductListCreateView(APIView):
-    # El catálogo es público, así que se abre la vista.
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [IsStaffOrReadOnly]
 
     def get(self, request):
         return Response([product_dict(p) for p in search_products(request.query_params.get("q", ""))])
